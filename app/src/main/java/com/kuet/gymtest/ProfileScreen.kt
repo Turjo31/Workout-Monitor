@@ -31,7 +31,7 @@ private const val WEEKLY_WORKOUT_TARGET = 3
 fun ProfileScreen(
     initial: UserProfile?, history: List<WorkoutRecord>, plan: List<Exercise>,
     onSubmit: (UserProfile) -> Unit, onOpenPlan: () -> Unit, onCamera: () -> Unit,
-    onSignOut: () -> Unit = {}
+    onSignOut: () -> Unit = {}, onVideo: () -> Unit = {},
 ) {
     val profile = initial ?: return
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -137,6 +137,7 @@ fun ProfileScreen(
         item { ProfileAction(Icons.Default.Edit, "Edit profile", "Personal details and training preferences") { editing = true } }
         item { ProfileAction(Icons.Default.FitnessCenter, "Your workout plan", "${plan.size} selected exercises", onOpenPlan) }
         item { ProfileAction(Icons.Default.CameraAlt, "Pose preview", "Open the camera and live pose overlay", onCamera) }
+        item { ProfileAction(Icons.Default.VideoLibrary, "Analyze a video", "Count reps from a recorded video", onVideo) }
         item { ProfileAction(Icons.Default.Info, "About your data", "How your profile and workouts are kept") { showDataInfo = true } }
         item { ProfileAction(Icons.AutoMirrored.Filled.Logout, "Log out", "Sign out of this account", onSignOut) }
         item { Text("Workout-Monitor · Move with intention", color = MutedInk,

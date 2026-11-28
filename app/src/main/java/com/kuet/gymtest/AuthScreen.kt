@@ -242,6 +242,12 @@ fun AuthScreen(viewModel: AuthViewModel) {
                 }
             }
             Spacer(Modifier.height(Space.Lg))
+            Spacer(Modifier.height(Space.Sm))
+            TextButton(onClick = { viewModel.continueAsGuest() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Continue without an account")
+            }
+            Text("Works offline. Nothing is saved on this phone.",
+                color = MutedInk, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Text("Pose detection runs on your device. Camera frames are never uploaded.",
                 color = MutedInk, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
