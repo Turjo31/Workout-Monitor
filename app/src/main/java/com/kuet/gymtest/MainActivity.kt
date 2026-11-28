@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                         AuthState.SignedOut -> AuthScreen(auth)
                         // Offline mode: no account, no profile, nothing saved.
                         AuthState.Guest -> OfflineScreen(workoutSession, video, onLogin = auth::leaveGuest)
-                        is AuthState.SignedIn -> AppNavigation(workoutSession, onSignOut = auth::signOut)
+                        is AuthState.SignedIn -> AppNavigation(workoutSession, video, onSignOut = auth::signOut)
                     }
                 }
             }
@@ -74,13 +74,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit = {}) {
+fun AppNavigation(workoutSession: WorkoutSessionViewModel, video: VideoAnalysisViewModel, onSignOut: () -> Unit = {}) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var profile by rememberSaveable(stateSaver = ProfileStateSaver) { mutableStateOf<UserProfile?>(null) }
     var activeExerciseName by rememberSaveable { mutableStateOf<String?>(null) }
     var history by rememberSaveable(stateSaver = HistoryStateSaver) { mutableStateOf(emptyList<WorkoutRecord>()) }
     var planNames by rememberSaveable(stateSaver = PlanNamesStateSaver) { mutableStateOf(emptyList<String>()) }
     var showPosePreview by rememberSaveable { mutableStateOf(false) }
+    var showVideo by rememberSaveable { mutableStateOf(false) }
 
     // Cloud sync: load the account's data once after login, then keep Supabase up to date.
     var loaded by rememberSaveable { mutableStateOf(false) }
@@ -178,6 +179,10 @@ fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit
                 )
             }
         }
+        showVideo -> {
+            BackHandler { showVideo = false }
+            VideoAnalysisScreen(video, onBack = { showVideo = false })
+        }
         showPosePreview -> {
             BackHandler { showPosePreview = false }
             CompositionLocalProvider(LocalGlassBackdrop provides null) {
@@ -203,6 +208,7 @@ fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit
                                 initial = currentProfile, history = history, plan = plan,
                                 onOpenPlan = { tab = Tab.Plan },
                                 onCamera = { showPosePreview = true },
+                                onVideo = { showVideo = true },
                                 onSignOut = onSignOut,
                                 onSubmit = {
                                     profile = it
