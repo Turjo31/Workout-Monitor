@@ -30,14 +30,51 @@ data class VideoAnalysisResult(
 }
 
 /**
- * Replays a recorded video through the same analyzers and session ledger as live counting.
- * Pure Kotlin: the caller supplies poses, so it runs without a camera or network and is unit-testable.
+ * Feeds video frames, in time order, through the same analyzer and session ledger as live counting.
+ * Pure Kotlin: the caller supplies poses, so it needs no camera or network and is unit-testable.
  */
+class VideoRepSession(private val definition: ExerciseMonitorDefinition) {
+    private val analyzer = definition.createAnalyzer().also { it.reset() }
+    // The target is deliberately huge so no set ever "completes"; one long set holds every repetition.
+    private val controller = WorkoutSessionController(definition.exerciseName, 1, 100_000).also { it.start() }
+    private val repTimes = mutableListOf<Long>()
+    private var frames = 0
+    private var withPose = 0
+    private var tracked = 0
+    private var sequence = 0L
+
+    /** [timeMs] must increase with every call. A null or empty pose is fed as "nobody found", as live mode does. */
+    fun add(timeMs: Long, pose: VideoPose?) {
+        val state = controller.state
+        val frame = PoseFrame(
+            FrameKey(state.sessionId, state.cameraEpoch, state.analysisEpoch, ++sequence), timeMs,
+            pose?.width ?: 1, pose?.height ?: 1, pose?.landmarks.orEmpty()
+        )
+        val result = analyzer.processFrame(frame)
+        val before = controller.state.totalReps
+        controller.accept(result)
+        if (controller.state.totalReps > before) repTimes += timeMs
+        frames++
+        if (pose != null && pose.landmarks.isNotEmpty()) withPose++
+        if (result.trackingValid) tracked++
+    }
+
+    fun result(durationMs: Long): VideoAnalysisResult {
+        val summary = controller.summary(durationMs)
+        return VideoAnalysisResult(
+            definition.exerciseName, summary.totalReps, repTimes.toList(), durationMs, frames, withPose, tracked,
+            summary.goodFormReps, summary.formIssueReps, summary.notAssessedReps,
+            summary.incompleteAttempts, summary.trackingInterruptedAttempts,
+            definition.formIssueLabel, definition.summariesEnabled
+        )
+    }
+}
+
 object VideoRepCounter {
     /** About 15 frames per second, comfortably inside every analyzer's maximum frame gap. */
     const val STEP_MS = 66L
 
-    /** Returns null if [isCancelled] became true. A frame with no pose is fed as an empty pose, as live mode does. */
+    /** Pull-style helper (used by tests): samples [poseAt] on a fixed grid. Returns null if cancelled. */
     fun count(
         definition: ExerciseMonitorDefinition,
         durationMs: Long,
@@ -45,40 +82,14 @@ object VideoRepCounter {
         onProgress: (Float) -> Unit = {},
         isCancelled: () -> Boolean = { false }
     ): VideoAnalysisResult? {
-        val analyzer = definition.createAnalyzer().also { it.reset() }
-        // The target is deliberately huge so no set ever "completes"; one long set holds every repetition.
-        val controller = WorkoutSessionController(definition.exerciseName, 1, 100_000)
-        controller.start()
-        val repTimes = mutableListOf<Long>()
-        var frames = 0
-        var withPose = 0
-        var tracked = 0
-        var sequence = 0L
+        val session = VideoRepSession(definition)
         var time = 0L
         while (time <= durationMs) {
             if (isCancelled()) return null
-            val pose = poseAt(time)
-            val state = controller.state
-            val frame = PoseFrame(
-                FrameKey(state.sessionId, state.cameraEpoch, state.analysisEpoch, ++sequence), time,
-                pose?.width ?: 1, pose?.height ?: 1, pose?.landmarks.orEmpty()
-            )
-            val result = analyzer.processFrame(frame)
-            val before = controller.state.totalReps
-            controller.accept(result)
-            if (controller.state.totalReps > before) repTimes += time
-            frames++
-            if (pose != null && pose.landmarks.isNotEmpty()) withPose++
-            if (result.trackingValid) tracked++
+            session.add(time, poseAt(time))
             if (durationMs > 0) onProgress((time.toFloat() / durationMs).coerceIn(0f, 1f))
             time += STEP_MS
         }
-        val summary = controller.summary(durationMs)
-        return VideoAnalysisResult(
-            definition.exerciseName, summary.totalReps, repTimes, durationMs, frames, withPose, tracked,
-            summary.goodFormReps, summary.formIssueReps, summary.notAssessedReps,
-            summary.incompleteAttempts, summary.trackingInterruptedAttempts,
-            definition.formIssueLabel, definition.summariesEnabled
-        )
+        return session.result(durationMs)
     }
 }

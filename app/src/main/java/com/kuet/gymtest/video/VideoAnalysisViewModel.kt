@@ -37,14 +37,12 @@ class VideoAnalysisViewModel(application: Application) : AndroidViewModel(applic
         mutableState.value = VideoUiState.Running(0f)
         job = viewModelScope.launch(Dispatchers.Default) {
             try {
-                VideoPoseSource.open(getApplication(), uri).use { source ->
-                    val result = VideoRepCounter.count(
-                        definition, source.durationMs, source::poseAt,
-                        onProgress = { mutableState.value = VideoUiState.Running(it) },
-                        isCancelled = { !isActive }
-                    )
-                    mutableState.value = if (result != null) VideoUiState.Done(result) else VideoUiState.Idle
-                }
+                val result = VideoAnalyzer.analyze(
+                    getApplication(), uri, definition,
+                    onProgress = { mutableState.value = VideoUiState.Running(it) },
+                    isCancelled = { !isActive }
+                )
+                mutableState.value = if (result != null) VideoUiState.Done(result) else VideoUiState.Idle
             } catch (e: CancellationException) {
                 mutableState.value = VideoUiState.Idle
                 throw e
