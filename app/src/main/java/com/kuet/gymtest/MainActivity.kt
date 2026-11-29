@@ -14,27 +14,29 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kuet.gymtest.auth.AuthState
+import com.kuet.gymtest.auth.AuthViewModel
+import com.kuet.gymtest.data.CloudRepository
 import com.kuet.gymtest.session.WorkoutSessionViewModel
 import com.kuet.gymtest.ui.components.AppBackground
 import com.kuet.gymtest.ui.components.LocalGlassBackdrop
 import com.kuet.gymtest.ui.components.WorkoutBottomNavigation
 import com.kuet.gymtest.ui.theme.GymTestTheme
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.Alignment
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kuet.gymtest.auth.AuthState
-import com.kuet.gymtest.auth.AuthViewModel
-import com.kuet.gymtest.data.CloudRepository
+import com.kuet.gymtest.video.VideoAnalysisViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Outlined.Home),
     Plan("Plan", Icons.Outlined.FitnessCenter),
@@ -44,6 +46,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
     private val workoutSession by viewModels<WorkoutSessionViewModel>()
+    private val video by viewModels<VideoAnalysisViewModel>()
     private val auth by viewModels<AuthViewModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,7 +63,9 @@ class MainActivity : ComponentActivity() {
                             CircularProgressIndicator()
                         }
                         AuthState.SignedOut -> AuthScreen(auth)
-                        is AuthState.SignedIn -> AppNavigation(workoutSession, onSignOut = auth::signOut)
+                        // Offline mode: no account, no profile, nothing saved.
+                        AuthState.Guest -> OfflineScreen(workoutSession, video, onLogin = auth::leaveGuest)
+                        is AuthState.SignedIn -> AppNavigation(workoutSession, video, onSignOut = auth::signOut)
                     }
                 }
             }
@@ -69,13 +74,16 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit = {}) {
+fun AppNavigation(workoutSession: WorkoutSessionViewModel, video: VideoAnalysisViewModel, onSignOut: () -> Unit = {}) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var profile by rememberSaveable(stateSaver = ProfileStateSaver) { mutableStateOf<UserProfile?>(null) }
     var activeExerciseName by rememberSaveable { mutableStateOf<String?>(null) }
     var history by rememberSaveable(stateSaver = HistoryStateSaver) { mutableStateOf(emptyList<WorkoutRecord>()) }
     var planNames by rememberSaveable(stateSaver = PlanNamesStateSaver) { mutableStateOf(emptyList<String>()) }
     var showPosePreview by rememberSaveable { mutableStateOf(false) }
+    var showVideo by rememberSaveable { mutableStateOf(false) }
+
+    // Cloud sync: load the account's data once after login, then keep Supabase up to date.
     var loaded by rememberSaveable { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -133,6 +141,7 @@ fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit
             }
         }
     }
+
     val catalogue = remember { RecommendationEngine.getAllExercises() }
     val plan = planNames.mapNotNull { name -> catalogue.find { it.name == name } }
     val exercise = catalogue.find { it.name == activeExerciseName }
@@ -160,8 +169,8 @@ fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit
                     onFinish = { summary ->
                         if (activeExerciseName != null) {
                             val record = if (com.kuet.gymtest.analysis.ExerciseMonitorRegistry.find(exercise.name) != null) summary?.let(WorkoutRecord::measured)
-                                else WorkoutRecord(System.currentTimeMillis(), exercise.name,
-                                    java.util.UUID.randomUUID().toString(), WorkoutRecordKind.DEMO)
+                            else WorkoutRecord(System.currentTimeMillis(), exercise.name,
+                                java.util.UUID.randomUUID().toString(), WorkoutRecordKind.DEMO)
                             if (record != null) history = WorkoutHistoryCodec.appendOnce(history, record)
                             workoutSession.discard()
                             activeExerciseName = null
@@ -169,6 +178,10 @@ fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit
                     }
                 )
             }
+        }
+        showVideo -> {
+            BackHandler { showVideo = false }
+            VideoAnalysisScreen(video, onBack = { showVideo = false })
         }
         showPosePreview -> {
             BackHandler { showPosePreview = false }
@@ -195,14 +208,13 @@ fun AppNavigation(workoutSession: WorkoutSessionViewModel, onSignOut: () -> Unit
                                 initial = currentProfile, history = history, plan = plan,
                                 onOpenPlan = { tab = Tab.Plan },
                                 onCamera = { showPosePreview = true },
+                                onVideo = { showVideo = true },
                                 onSignOut = onSignOut,
                                 onSubmit = {
                                     profile = it
                                     val eligible = RecommendationEngine.matchingExercises(it).map(Exercise::name).toSet()
                                     planNames = planNames.filter { name -> name in eligible }
                                 }
-
-
                             )
                         }
                     }

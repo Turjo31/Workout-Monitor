@@ -105,4 +105,5 @@ object ExerciseMonitorRegistry {
     ).associateBy { it.exerciseName }
 
     fun find(exerciseName: String): ExerciseMonitorDefinition? = definitions[exerciseName]
+    val all: List<ExerciseMonitorDefinition> get() = definitions.values.toList()
 }
